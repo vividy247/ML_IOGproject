@@ -16,7 +16,7 @@ from config import BOM, LOT, ROOT
 
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = "http://play.ioground.kr:5005"
-TEAM = "DKU/26_DKU_RM/R2602B"
+TEAM = "DKU/26_DKU_RM/R2602C"
 STATE = ROOT / "state.yaml"
 DATA = ROOT / "data"
 
@@ -44,7 +44,8 @@ def find(tbls, first_header: str, col: str | None = None) -> pd.DataFrame:
     """헤더 첫 칸(및 포함 컬럼)으로 표를 찾아 DataFrame으로."""
     for t in tbls:
         if t and t[0][0] == first_header and (col is None or col in t[0]):
-            return pd.DataFrame(t[1:], columns=t[0])
+            n = len(t[0])          # 빈 Gantt 칸처럼 셀이 빠진 행은 뒤를 빈칸으로 채움
+            return pd.DataFrame([(r + [""] * n)[:n] for r in t[1:]], columns=t[0])
     raise ValueError(f"표를 찾지 못함: {first_header} / {col}")
 
 
@@ -162,6 +163,7 @@ def main():
 # {note}
 as_of: {today:%Y-%m-%d}            # 발주 폼의 Order date (게임상 오늘)
 plan_start: {plan_start:%Y-%m-%d}       # --daily 계획 시작일
+round_start: {old.get('round_start') or ''}
 round_end: {old.get('round_end') or ''}
 
 finished_goods:

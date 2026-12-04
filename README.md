@@ -3,6 +3,28 @@
 대회 사이트(팀 대시보드)를 읽어서 **매일 넣을 자재 발주**와 **다음 주 수요예측·생산계획(Job 순서 포함)**을 계산합니다.
 사이트 입력(Apply)은 사람이 직접 합니다.
 
+단국대학교 머신러닝 수업 프로젝트 · 팀 러닝머신 (26_DKU_RM)
+
+---
+
+## 최종 결과 (R2602C, 2026-11-01 ~ 12-04)
+
+| 항목 | 중간 (R2602B, 72팀) | 기말 (R2602C, 71팀) |
+|---|---|---|
+| 최종 순위 | 13위 | **14위** (공식 최고 1위: 11/16·11/24) |
+| 누적 이익 | +996만 원 | **3억 7,383만 원** |
+| 운영 시작 | 10/3 (초반 6일 Auto) | 11/1 첫날부터 (사전 입력, Auto OFF) |
+| 수요 충족률 | - | P1 97.4% · P2 97.0% |
+
+### 기말(R2602C)에서 바뀐 점
+| 구분 | 내용 | 코드 |
+|---|---|---|
+| 생산 분위수 | 제품별 분리: **P1 55% · P2 60%** (22주 재검증, P2 60%가 +715만) | `config.py` `SERVICE_Q_WEEKLY` |
+| 마지막 주 대응 | 라운드 마지막 날 M1만 별도 발주 → 전날까지 쌓일 완제품만큼 M1을 덜 사서 **마지막 날 생산 자동 축소** | `weekly_plan.py`, `material_plan.py` `single_day_from` |
+| 첫 주 대응 | 라운드 시작 전에는 시작일 이후 입고분만 발주 (사전 입력용) | `state.yaml` `round_start`, `material_plan.py` `min_arrival` |
+| 발주 불가일 | 발주를 못 넣는 날을 빼고 계획 | `weekly_plan.py --skip-order-dates` |
+| 검증 | 과거 24주를 각각 마지막 주로 가정한 시뮬레이션: 마지막 날 축소 시 주당 **+1,150만 원 (15승 2패)** | `lastweek_sim.py` |
+
 ---
 
 ## 1. 설치 (처음 한 번)
@@ -44,6 +66,7 @@ py weekly_plan.py         # ② 입력값 계산 → 화면 + output/plan_*.md
 | **③ 자재 발주 → "오늘 입력"** | Material 폼에 입력 (없으면 "오늘 입력할 발주 없음") |
 | ③ "이후 예정" | 미리보기. 그날 다시 실행해서 확정 |
 | ① 수요예측, ② 생산계획 | 다음 주 계획. **금·토에 입력** (아래 3번) |
+| ③ "마지막 날 … M1은 N Job분만" | 라운드 마지막 주에만 표시. 마지막 날 생산을 자재로 줄이는 수량 (자동 반영됨) |
 | ④ 할인율 | 보통 0 → 입력 안 해도 됨 |
 | makespan 검증 ... OK | 생산이 계산대로 됐다는 뜻. **"⚠ 불일치"가 나오면 확인 필요** |
 
@@ -80,7 +103,8 @@ scheduled_receipts:
 
 | 파일 | 바꿀 곳 | 예 (R2602C) |
 |---|---|---|
-| `fetch_dashboard.py` | `TEAM = "DKU/26_DKU_RM/R2602B"` | `R2602C` |
+| `fetch_dashboard.py` | `TEAM = "DKU/26_DKU_RM/R2602C"` | 새 라운드 코드 |
+| `state.yaml` | `round_start:` | `2026-11-01` |
 | `state.yaml` | `round_end:` | `2026-12-04` |
 | `state.yaml` | `scheduled_receipts:` | 이전 라운드 것 지우기 |
 
@@ -127,15 +151,16 @@ VS Code 실행 버튼(▷)은 실행 폴더가 달라 오류가 날 수 있으�
 | `fetch_dashboard.py` | 사이트 읽기 (재고, 생산 기록, 장부, 수요 데이터) → `state.yaml`, `data/`, `output/entered_week_*.txt` |
 | `weekly_plan.py` | **메인.** 오늘 발주 + 다음 주 수요예측·생산계획 계산 |
 | `state.yaml` | 현재 상태 (재고, 입고 예정, 이번 주 고정 생산, 라운드 마감일) |
-| `config.py` | 게임 상수, 생산 기준 분위수(`SERVICE_Q`), 처리시간표 위치 |
+| `config.py` | 게임 상수, 생산 기준 분위수(`SERVICE_Q_WEEKLY`: P1 55%·P2 60%), 처리시간표 위치 |
 | `forecast.py` | 수요예측 (모델 백테스트 후 자동 선택: P1 Drift, P2 Naive 등) |
-| `production_plan.py` | 생산량·생산일 결정 (Newsvendor 55% + 동적계획법) |
+| `production_plan.py` | 생산량·생산일 결정 (Newsvendor P1 55%·P2 60% + 동적계획법) |
 | `scheduler.py` | 생산 순서 최적화 (NEH + Iterated Greedy, 30초) |
 | `material_plan.py` | 자재 발주 (MRP + 동적계획법, M2 일반·긴급 선택) |
 | `cost_model.py` | 생산비 계산 |
 | `data_loader.py`, `krx_calendar.py` | 수요 데이터 로딩, 한국 증시 휴장일 |
 | `discount.py` | 라운드 마지막 날 할인 계산 |
 | `simulate.py`, `analysis.ipynb` | 백테스트, 보고서용 분석 |
+| `lastweek_sim.py` | 마지막 주 분위수·마지막 날 생산 축소 시뮬레이션 (과거 24주) |
 | `output/entered_week_*.txt` | **실제 사이트에 입력된** 주간 생산계획 기록 (보고서용) |
 | `output/plan_*.md`, `sequences_*.txt` | 계산 결과 (실행할 때마다 덮어씀) |
 | `output/schedule_cache.json`, `makespan_grid.json` | 생산 순서 계산 캐시. **지우지 말 것** (지우면 첫 실행이 매우 오래 걸림) |

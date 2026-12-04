@@ -23,8 +23,11 @@ def requirements(prod_plans: dict) -> pd.DataFrame:
 
 
 def plan_material(m: str, need: pd.Series, on_hand: int, receipts: dict,
-                  order_dates: list, safety: float = SAFETY, no_safety_until=None):
+                  order_dates: list, safety: float = SAFETY, no_safety_until=None,
+                  min_arrival=None, single_day_from=None):
     """need: 생산일별 소요량. receipts: {date: qty} 입고예정. order_dates: 발주 가능일.
+    min_arrival: 이보다 이른 입고는 허용 안 함 (라운드 시작 전엔 운영이 안 돌아 입고 보장 안 됨)
+    single_day_from: 이 날짜 이후 입고분은 하루치만 (마지막 주 수요 급락 시 자재로 생산량 조절)
     반환: (orders DataFrame, shortage dict, 총비용)"""
     info = MATERIALS[m]
     days = sorted(set(need.index) | set(receipts))
@@ -44,7 +47,9 @@ def plan_material(m: str, need: pd.Series, on_hand: int, receipts: dict,
     opps = []   # (입고일, 발주일, mode, 단가, 리드타임)
     for t in order_dates:
         for mode, mi in info["modes"].items():
-            opps.append((t + pd.Timedelta(days=mi["lead"]), t, mode, mi["price"], mi["lead"]))
+            arr = t + pd.Timedelta(days=mi["lead"])
+            if min_arrival is None or arr >= min_arrival:
+                opps.append((arr, t, mode, mi["price"], mi["lead"]))
     opps.sort()
     N = len(opps)
     INF = float("inf")
@@ -67,7 +72,13 @@ def plan_material(m: str, need: pd.Series, on_hand: int, receipts: dict,
             if k == K or rdays[k] < arr:
                 continue
             qty = hold = 0.0
-            for j in range(k, K):
+            last = K
+            if single_day_from is not None:
+                # single_day_from 이후 소요일은 각각 별도 발주 (앞 발주에 묶이지 않게, 입고일과 무관)
+                last = next((j for j in range(k, K) if rdays[j] >= single_day_from), K)
+                if last == k:
+                    last = k + 1
+            for j in range(k, last):
                 qty += net[rdays[j]]
                 hold += info["hold"] * net[rdays[j]] * (rdays[j] - arr).days
                 c = cur + info["order_cost"] + price * qty + hold
@@ -88,7 +99,8 @@ def plan_material(m: str, need: pd.Series, on_hand: int, receipts: dict,
     return pd.DataFrame(orders[::-1]), short, f[N][K]
 
 
-def plan_all(prod_plans: dict, on_hand: dict, receipts: list, order_dates: list, no_safety_until=None):
+def plan_all(prod_plans: dict, on_hand: dict, receipts: list, order_dates: list, no_safety_until=None,
+             min_arrival=None, single_day_from=None, single_day_materials=("M1",)):
     """receipts: [{'material','date','qty'}]. 반환: (orders DataFrame, {material: shortage})."""
     req = requirements(prod_plans)
     all_orders, shortages = [], {}
@@ -98,7 +110,9 @@ def plan_all(prod_plans: dict, on_hand: dict, receipts: list, order_dates: list,
         for r in receipts:
             if r["material"] == m:
                 rc[pd.Timestamp(r["date"])] = rc.get(pd.Timestamp(r["date"]), 0) + r["qty"]
-        o, s, _ = plan_material(m, need, on_hand.get(m, 0), rc, order_dates, no_safety_until=no_safety_until)
+        o, s, _ = plan_material(m, need, on_hand.get(m, 0), rc, order_dates, no_safety_until=no_safety_until,
+                                min_arrival=min_arrival,
+                                single_day_from=single_day_from if m in single_day_materials else None)
         if len(o):
             all_orders.append(o)
         if s:
